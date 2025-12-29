@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>新年快乐 - 送给汛汛儿姐姐</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @keyframes appear {
+            from { opacity: 0; transform: translateY(30px); filter: blur(10px); }
+            to { opacity: 1; transform: translateY(0); filter: blur(0); }
+        }
+        .animate-appear {
+            animation: appear 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: black;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useRef, useEffect } = React;
+
+        // --- 常量配置 ---
+        const PARTICLE_COUNT = 800;
+        const INTERACTION_RADIUS = 130;
+        const INTERACTION_FORCE = 0.1;
+
+        const THEMES = {
+            0: { 
+                colors: ['#FF69B4', '#FFC0CB', '#FFFFFF', '#FF1493'],
+                bg: 'linear-gradient(to bottom, #2d1b2d, #000000)',
+                text: '祝汛汛儿姐姐',
+                sub: '永远动人 · 岁岁欢愉'
+            },
+            1: { 
+                colors: ['#00FA9A', '#00CED1', '#E0FFFF', '#98FB98'],
+                bg: 'linear-gradient(to bottom, #1b2d2d, #000000)',
+                text: '2026年',
+                sub: '身体健康，事事顺心，天天开心'
+            },
+            2: { 
+                colors: ['#FFD700', '#FFA500', '#FFFACD', '#FFFFFF', '#DAA520'],
+                bg: 'linear-gradient(to bottom, #3d2b0a, #000000)',
+                text: '最重要是：发大财！！！',
+                sub: '接住这一波泼天富贵'
+            },
+            3: { 
+                colors: ['#FF0000', '#FFFF00', '#00FF00', '#0000FF', '#FF00FF'],
+                bg: '#000000',
+                text: '2026',
+                sub: '新年快乐'
+            }
+        };
+
+        class Particle {
+            constructor(canvasWidth, canvasHeight, colors, phase) {
+                this.x = Math.random() * canvasWidth;
+                this.y = Math.random() * canvasHeight;
+                this.z = Math.random() * 400 - 200;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.originX = this.x;
+                this.originY = this.y;
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.size = Math.random() * 2 + 1;
+            }
+
+            update(mouseX, mouseY, isInteracting, phase, width, height) {
+                const time = Date.now() * 0.001;
+                let targetX = this.originX;
+                let targetY = this.originY;
+
+                if (phase === 0) {
+                    const scale = 1 + Math.sin(time + this.x * 0.01) * 0.1;
+                    targetX = width / 2 + (this.originX - width / 2) * scale;
+                    targetY = height / 2 + (this.originY - height / 2) * scale;
+                } else if (phase === 1) {
+                    targetY += Math.sin(time + this.x * 0.02) * 20;
+                } else if (phase === 2) {
+                    this.vy += 0.1;
+                    this.originY += 2;
+                    if (this.y > height + 20) {
+                        this.y = -20;
+                        this.originY = -20;
+                        this.vy = Math.random() * 2;
+                        this.x = Math.random() * width;
+                    }
+                    targetY = this.originY;
+                }
+
+                this.vx += (targetX - this.x) * 0.01;
+                this.vy += (targetY - this.y) * 0.01;
+
+                if (isInteracting) {
+                    const dx = mouseX - this.x;
+                    const dy = mouseY - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < INTERACTION_RADIUS) {
+                        const force = (INTERACTION_RADIUS - dist) / INTERACTION_RADIUS;
+                        this.vx -= dx * force * INTERACTION_FORCE * 2;
+                        this.vy -= dy * force * INTERACTION_FORCE * 2;
+                    }
+                }
+
+                this.vx *= 0.94;
+                this.vy *= 0.94;
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+
+            draw(ctx, phase) {
+                const scale = 200 / (200 + this.z);
+                ctx.beginPath();
+                if (phase === 2) {
+                    ctx.rect(this.x, this.y, this.size * 3 * scale, this.size * 2 * scale);
+                } else {
+                    ctx.arc(this.x, this.y, this.size * scale, 0, Math.PI * 2);
+                }
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = Math.max(0.2, Math.min(0.9, scale));
+                ctx.fill();
+                if (phase === 2 && Math.random() > 0.98) {
+                    ctx.fillStyle = "#FFF";
+                    ctx.fill();
+                }
+            }
+        }
+
+        function App() {
+            const [phase, setPhase] = useState(0);
+            const [isInteracting, setIsInteracting] = useState(false);
+            const canvasRef = useRef(null);
+            const particles = useRef([]);
+            const mouse = useRef({ x: -2000, y: -2000 });
+            const touchStartY = useRef(0);
+
+            const initParticles = (width, height, currentPhase) => {
+                const theme = THEMES[currentPhase];
+                const p = [];
+                for (let i = 0; i < PARTICLE_COUNT; i++) {
+                    p.push(new Particle(width, height, theme.colors, currentPhase));
+                }
+                particles.current = p;
+            };
+
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                if (!canvas) return;
+                const ctx = canvas.getContext('2d');
+                
+                let animationId;
+                const render = () => {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    particles.current.forEach(p => {
+                        p.update(mouse.current.x, mouse.current.y, isInteracting, phase, canvas.width, canvas.height);
+                        p.draw(ctx, phase);
+                    });
+                    animationId = requestAnimationFrame(render);
+                };
+
+                const handleResize = () => {
+                    canvas.width = window.innerWidth;
+                    canvas.height = window.innerHeight;
+                    initParticles(canvas.width, canvas.height, phase);
+                };
+
+                window.addEventListener('resize', handleResize);
+                handleResize();
+                render();
+
+                return () => {
+                    window.removeEventListener('resize', handleResize);
+                    cancelAnimationFrame(animationId);
+                };
+            }, [phase, isInteracting]);
+
+            const onMove = (clientX, clientY) => {
+                mouse.current = { x: clientX, y: clientY };
+            };
+
+            return (
+                <div 
+                    className="w-full h-screen relative overflow-hidden transition-colors duration-1000 select-none touch-none"
+                    style={{ background: THEMES[phase].bg }}
+                    onMouseMove={(e) => onMove(e.clientX, e.clientY)}
+                    onMouseDown={() => setIsInteracting(true)}
+                    onMouseUp={() => setIsInteracting(false)}
+                    onTouchStart={(e) => {
+                        touchStartY.current = e.touches[0].clientY;
+                        setIsInteracting(true);
+                    }}
+                    onTouchMove={(e) => onMove(e.touches[0].clientX, e.touches[0].clientY)}
+                    onTouchEnd={(e) => {
+                        setIsInteracting(false);
+                        const diff = touchStartY.current - e.changedTouches[0].clientY;
+                        if (diff > 50 && phase < 3) setPhase(p => p + 1);
+                    }}
+                >
+                    <canvas ref={canvasRef} className="absolute inset-0 z-0 pointer-events-none" />
+
+                    <div className="relative z-10 w-full h-full pointer-events-none flex flex-col items-center justify-between p-10 text-white">
+                        <div className="w-full flex justify-between items-center opacity-60 text-[10px] tracking-widest font-bold">
+                            <div className="border-l-2 border-white pl-2">2026 CNY EDITION</div>
+                            <div className="flex items-center gap-2">
+                                <i data-lucide="hand" style={{width: '12px', height: '12px'}} className="animate-pulse"></i> 触控感应中
+                            </div>
+                        </div>
+
+                        <div className="text-center w-full max-w-2xl">
+                            <div key={phase} className="space-y-6 animate-appear">
+                                <h1 className="text-4xl md:text-6xl font-black tracking-tight drop-shadow-[0_10px_10px_rgba(0,0,0,0.8)] leading-tight">
+                                    {THEMES[phase].text}
+                                </h1>
+                                <p className="text-lg md:text-xl font-light tracking-[0.4em] drop-shadow-[0_5px_5px_rgba(0,0,0,0.5)] opacity-90">
+                                    {THEMES[phase].sub}
+                                </p>
+                                {phase === 2 && (
+                                    <div className="mt-8 flex justify-center">
+                                        <div className="bg-yellow-500/30 backdrop-blur-lg px-6 py-2 rounded-full border border-yellow-400/50 text-yellow-100 text-sm flex items-center gap-2">
+                                            <i data-lucide="sparkles" style={{width: '18px', height: '18px'}} className="animate-pulse text-yellow-300"></i>
+                                            <span>接住满屏金子，2026 财源广进</span>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                            {phase === 3 && (
+                                <button 
+                                    onClick={() => setPhase(0)}
+                                    className="mt-12 pointer-events-auto px-10 py-3 rounded-full border border-white/40 bg-white/10 hover:bg-white/20 transition-all text-sm font-bold backdrop-blur-sm"
+                                >
+                                    重新开始
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="pb-4">
+                            {phase < 3 && (
+                                <div 
+                                    onClick={() => setPhase(phase + 1)} 
+                                    className="pointer-events-auto cursor-pointer flex flex-col items-center gap-2 group"
+                                >
+                                    <div className="w-12 h-12 rounded-full border border-white/30 flex items-center justify-center bg-black/20 backdrop-blur-md group-active:scale-90 transition-transform shadow-xl">
+                                        <i data-lucide="arrow-up" style={{width: '24px', height: '24px'}} className="animate-bounce text-white"></i>
+                                    </div>
+                                    <span className="text-[10px] tracking-widest opacity-60">上滑解锁未来</span>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+        
+        // 初始渲染图标
+        setTimeout(() => lucide.createIcons(), 100);
+        // 每次 phase 改变重新渲染图标
+        window.addEventListener('click', () => setTimeout(() => lucide.createIcons(), 10));
+    </script>
+</body>
+</html>
